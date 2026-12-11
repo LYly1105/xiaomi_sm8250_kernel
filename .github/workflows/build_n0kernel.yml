@@ -133,6 +133,7 @@ jobs:
           test -f arch/arm64/configs/$DEFCONFIG || (echo "找不到 $DEFCONFIG" && exit 1)
           echo "当前配置为 $DEFCONFIG"
 
+          set +e
           make -j$(nproc --all) CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-buildroot-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-androideabi- $DEFCONFIG > /tmp/cfg.log 2>&1
           rc1=$?
           echo "defconfig rc=$rc1"
@@ -142,8 +143,9 @@ jobs:
           grep -n 'CONFIG_KSU' out/.config | head -40 || true
           grep -n 'CONFIG_KPROBES' out/.config || true
 
-          make -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- > /tmp/build.log 2>&1
+          make -s -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- > /tmp/build.log 2>&1
           rc2=$?
+          set -e
           echo "build rc=$rc2"
 
           if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
@@ -166,11 +168,13 @@ jobs:
         run: |
             cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel/out/arch/arm64/boot
             ls -l Image
-            strings Image | grep "Linux version"
+            grep -a -o 'Linux version [^(]*' Image | head -1 || true
             echo "--- 门禁：KSU / SUSFS 必须都编进去 ---"
-            strings Image | grep -qi 'KernelSU' || (echo "FAIL: Image 里没有 KernelSU" && exit 1)
+            grep -a -c 'KernelSU' Image || true
+            grep -a -c -i 'susfs' Image || true
+            grep -a -q 'KernelSU' Image || (echo "FAIL: Image 里没有 KernelSU" && exit 1)
             if [ ${{ inputs.susfs }} = 'SUSFS' ]; then
-              strings Image | grep -qi 'susfs' || (echo "FAIL: Image 里没有 SUSFS" && exit 1)
+              grep -a -q -i 'susfs' Image || (echo "FAIL: Image 里没有 SUSFS" && exit 1)
             fi
             mkdir -p $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/
             cp Image $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/

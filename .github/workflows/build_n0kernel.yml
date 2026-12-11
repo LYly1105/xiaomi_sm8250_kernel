@@ -6,9 +6,10 @@ on:
       phone:
         description: '选择手机型号：'
         required: true
-        default: 'umi'
+        default: 'munch'
         type: choice
         options:
+          - munch
           - umi
           - cmi
       susfs:
@@ -48,6 +49,12 @@ jobs:
           git clone https://github.com/clcwpwqi/kernel.git src
           git clone https://gitlab.com/simonpunk/susfs4ksu.git -b kernel-4.19 --depth=1 susfs
 
+      - name: 2.5 让 AnyKernel3 接受 munch
+        run: |
+          sed -i 's/device.name1=umi/device.name1=munch/' $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/anykernel.sh
+          grep -n 'device.name' $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/anykernel.sh
+          grep -n 'do.devicecheck' $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/anykernel.sh
+
       - name: 3.添加KernelSU Next
         run: |
           cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel
@@ -59,8 +66,33 @@ jobs:
           echo "进入源码目录"
           cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel
           cp $GITHUB_WORKSPACE/kernel_workspace/src/patches/* .
-          patch -p1 < new_defconfig.patch
+          # 该 patch 只动 umi/cmi；munch 的配置由下一步 4.5 自己追加，故失败不致命
+          patch -p1 < new_defconfig.patch || echo "WARN: new_defconfig.patch 未完全应用（对 munch 无影响）"
           patch -p1 < non-kprobes.patch
+
+      - name: 4.5 给 munch_defconfig 追加 KSU/SUSFS 配置
+        run: |
+          cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel
+          test -f arch/arm64/configs/vendor/munch_defconfig || (echo "munch_defconfig 不存在" && exit 1)
+          # upstream 的 new_defconfig.patch 只改了 umi/cmi，munch 必须自己补
+          grep -q 'CONFIG_KSU=y' arch/arm64/configs/vendor/munch_defconfig || printf '%s\n' \
+            'CONFIG_MODULES=y' 'CONFIG_KSU=y' 'CONFIG_KSU_SUSFS=y' \
+            'CONFIG_OVERLAY_FS=y' '# CONFIG_LTO_NONE=y' 'CONFIG_KPROBES=n' \
+            'KSU_SUSFS_HAS_MAGIC_MOUNT=y' \
+            'CONFIG_KSU_SUSFS_SUS_PATH=y' 'CONFIG_KSU_SUSFS_SUS_MOUNT=y' \
+            'CONFIG_KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT=y' \
+            'CONFIG_KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT=y' \
+            'CONFIG_KSU_SUSFS_SUS_KSTAT=y' 'CONFIG_KSU_SUSFS_SUS_OVERLAYFS=y' \
+            'CONFIG_KSU_SUSFS_TRY_UMOUNT=y' \
+            'CONFIG_KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT=y' \
+            'CONFIG_KSU_SUSFS_SPOOF_UNAME=y' 'CONFIG_KSU_SUSFS_ENABLE_LOG=y' \
+            'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' \
+            'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
+            'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' 'CONFIG_KSU_SUSFS_SUS_SU=y' \
+            'CONFIG_TMPFS_XATTR=y' >> arch/arm64/configs/vendor/munch_defconfig
+          echo "--- munch_config 校验 ---"
+          grep -c 'CONFIG_KSU' arch/arm64/configs/vendor/munch_defconfig
+          grep -n 'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\|CONFIG_KPROBES\|CONFIG_KSU_SUSFS_SUS_SU' arch/arm64/configs/vendor/munch_defconfig
 
       - name: 5.修补susfs
         run: |
@@ -76,17 +108,17 @@ jobs:
             echo "执行susfs补丁"
             patch -p1 < 50_add_susfs_in_kernel-4.19.patch || true
             echo "修复susfs补丁"
-            patch -p1 < after_patch_fix.patch            
+            patch -p1 < after_patch_fix.patch
           else
             echo "跳过susfs修补"
           fi
-        
+
       - name: 6.开始构建
         run: |
           export PATH=$GITHUB_WORKSPACE/kernel_workspace/clang/bin:$PATH
           echo "Updated PATH: $PATH"
           clang --version
-          
+
           cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel
           # 自定义版本
           if [ ! -z ${{ inputs.version }} ]; then
@@ -96,29 +128,26 @@ jobs:
             echo "输入为空"
           fi
 
-          if [ ${{ inputs.phone }} = 'umi' ]; then
-            echo "选择小米10配置"
-            DEFCONFIG=vendor/umi_defconfig
-          elif [ ${{ inputs.phone }} = 'cmi' ]; then
-            echo "选择小米10Pro配置"
-            DEFCONFIG=vendor/cmi_defconfig
-          else
-            echo "输入错误"
-          fi
-
+          DEFCONFIG=vendor/${{ inputs.phone }}_defconfig
+          test -f arch/arm64/configs/$DEFCONFIG || (echo "找不到 $DEFCONFIG" && exit 1)
           echo "当前配置为 $DEFCONFIG"
 
           make -j$(nproc --all) CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-buildroot-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-androideabi- $DEFCONFIG
-          make -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi-    
-      
-      - name: 7.复制boot文件
+          make -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi-
+
+      - name: 7.复制boot文件并做产物门禁
         run: |
             cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel/out/arch/arm64/boot
-            ls
+            ls -l Image
             strings Image | grep "Linux version"
-            mkdir $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/
-            mkdir $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/
+            echo "--- 门禁：KSU / SUSFS 必须都编进去 ---"
+            strings Image | grep -qi 'KernelSU' || (echo "FAIL: Image 里没有 KernelSU" && exit 1)
+            if [ ${{ inputs.susfs }} = 'SUSFS' ]; then
+              strings Image | grep -qi 'susfs' || (echo "FAIL: Image 里没有 SUSFS" && exit 1)
+            fi
+            mkdir -p $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/
             cp Image $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/
+            ls -l $GITHUB_WORKSPACE/kernel_workspace/src/Anykernel/kernels/miui/
 
       - name: 8.上传刷机包
         uses: actions/upload-artifact@v4

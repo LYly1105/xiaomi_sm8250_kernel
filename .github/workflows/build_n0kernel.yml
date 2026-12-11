@@ -90,7 +90,8 @@ jobs:
             'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y' \
             'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
             'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' 'CONFIG_KSU_SUSFS_SUS_SU=y' \
-            'CONFIG_TMPFS_XATTR=y' >> arch/arm64/configs/vendor/munch_defconfig
+            'CONFIG_TMPFS_XATTR=y' \
+            'CONFIG_USB_PD_POLICY=y' 'CONFIG_USB_PD=y' 'CONFIG_QPNP_USB_PDPHY=y' >> arch/arm64/configs/vendor/munch_defconfig
           echo "--- munch_config 校验 ---"
           grep -c 'CONFIG_KSU' arch/arm64/configs/vendor/munch_defconfig
           grep -n 'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\|CONFIG_KPROBES\|CONFIG_KSU_SUSFS_SUS_SU' arch/arm64/configs/vendor/munch_defconfig
@@ -158,11 +159,11 @@ jobs:
               echo "## BUILD FAILED (defconfig rc=$rc1, build rc=$rc2)"
               echo '### first errors'
               echo '```'
-              grep -n -i -E 'error:|fatal error:|undefined reference|No rule to make target|recipe for target .* failed' /tmp/build.log | head -60
+              grep -n -i -E 'error:|undefined symbol|>>> referenced|>>> defined|No rule to make target|Error [0-9]' /tmp/build.log | head -120
               echo '```'
-              echo '### tail 100'
+              echo '### tail 150'
               echo '```'
-              tail -n 100 /tmp/build.log
+              tail -n 150 /tmp/build.log
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1

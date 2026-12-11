@@ -95,6 +95,11 @@ jobs:
           grep -c 'CONFIG_KSU' arch/arm64/configs/vendor/munch_defconfig
           grep -n 'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG\|CONFIG_KPROBES\|CONFIG_KSU_SUSFS_SUS_SU' arch/arm64/configs/vendor/munch_defconfig
 
+          # munch 树的 usbpd.h 用了 ERR_PTR/ENODEV/EINVAL 却只 include 了 list.h，clang19 下是硬错误
+          echo "--- 修补 usbpd.h 缺失的头文件 ---"
+          grep -q 'linux/err\.h' include/linux/usb/usbpd.h || sed -i 's|^#include <linux/list\.h>$|#include <linux/list.h>\n#include <linux/err.h>\n#include <linux/errno.h>|' include/linux/usb/usbpd.h
+          sed -n '1,14p' include/linux/usb/usbpd.h
+
       - name: 5.修补susfs
         run: |
           if [ ${{ inputs.susfs }} = 'SUSFS' ]; then
@@ -143,7 +148,7 @@ jobs:
           grep -n 'CONFIG_KSU' out/.config | head -40 || true
           grep -n 'CONFIG_KPROBES' out/.config || true
 
-          make -s -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- > /tmp/build.log 2>&1
+          make -s -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- KCFLAGS="-Wno-error=implicit-function-declaration" > /tmp/build.log 2>&1
           rc2=$?
           set -e
           echo "build rc=$rc2"

@@ -101,6 +101,12 @@ jobs:
           grep -q 'linux/err\.h' include/linux/usb/usbpd.h || sed -i 's|^#include <linux/list\.h>$|#include <linux/list.h>\n#include <linux/err.h>\n#include <linux/errno.h>|' include/linux/usb/usbpd.h
           sed -n '1,14p' include/linux/usb/usbpd.h
 
+          # 浮点内建 __floatsisf/__mulsf3/__fixsfsi 缺失：给 net/sla 单独放开硬件 FP
+          if [ -f net/sla/Makefile ]; then
+            grep -q 'general-regs-only' net/sla/Makefile || echo 'ccflags-y += -mno-general-regs-only' >> net/sla/Makefile
+            tail -3 net/sla/Makefile
+          fi
+
       - name: 5.修补susfs
         run: |
           if [ ${{ inputs.susfs }} = 'SUSFS' ]; then
@@ -159,7 +165,7 @@ jobs:
               echo "## BUILD FAILED (defconfig rc=$rc1, build rc=$rc2)"
               echo '### first errors'
               echo '```'
-              grep -n -i -E 'error:|undefined symbol|>>> referenced|>>> defined|No rule to make target|Error [0-9]' /tmp/build.log | head -120
+              grep -n -i -E 'error:|undefined symbol|>>> |No rule to make target|Error [0-9]' /tmp/build.log | head -150
               echo '```'
               echo '### tail 150'
               echo '```'

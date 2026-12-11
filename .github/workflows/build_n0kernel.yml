@@ -133,8 +133,34 @@ jobs:
           test -f arch/arm64/configs/$DEFCONFIG || (echo "找不到 $DEFCONFIG" && exit 1)
           echo "当前配置为 $DEFCONFIG"
 
-          make -j$(nproc --all) CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-buildroot-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-androideabi- $DEFCONFIG
-          make -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi-
+          make -j$(nproc --all) CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-buildroot-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-androideabi- $DEFCONFIG > /tmp/cfg.log 2>&1
+          rc1=$?
+          echo "defconfig rc=$rc1"
+          tail -n 25 /tmp/cfg.log
+
+          echo "--- 生效的 KSU/SUSFS 配置 ---"
+          grep -n 'CONFIG_KSU' out/.config | head -40 || true
+          grep -n 'CONFIG_KPROBES' out/.config || true
+
+          make -j8 CC=clang O=out ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-android- CROSS_COMPILE_ARM32=arm-linux-androideabi- > /tmp/build.log 2>&1
+          rc2=$?
+          echo "build rc=$rc2"
+
+          if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+            {
+              echo "## BUILD FAILED (defconfig rc=$rc1, build rc=$rc2)"
+              echo '### first errors'
+              echo '```'
+              grep -n -i -E 'error:|fatal error:|undefined reference|No rule to make target|recipe for target .* failed' /tmp/build.log | head -60
+              echo '```'
+              echo '### tail 100'
+              echo '```'
+              tail -n 100 /tmp/build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tail -n 15 /tmp/build.log
 
       - name: 7.复制boot文件并做产物门禁
         run: |

@@ -75,7 +75,8 @@ jobs:
           cd $GITHUB_WORKSPACE/kernel_workspace/android_kernel
           test -f arch/arm64/configs/vendor/munch_defconfig || (echo "munch_defconfig 不存在" && exit 1)
           # upstream 的 new_defconfig.patch 只改了 umi/cmi，munch 必须自己补
-          grep -q 'CONFIG_KSU=y' arch/arm64/configs/vendor/munch_defconfig || printf '%s\n' \
+          # 注意：munch_defconfig 本来就带 CONFIG_KSU=y，所以守卫必须认 SUSFS 而不是 KSU
+          grep -q 'CONFIG_KSU_SUSFS=y' arch/arm64/configs/vendor/munch_defconfig || printf '%s\n' \
             'CONFIG_MODULES=y' 'CONFIG_KSU=y' 'CONFIG_KSU_SUSFS=y' \
             'CONFIG_OVERLAY_FS=y' '# CONFIG_LTO_NONE=y' 'CONFIG_KPROBES=n' \
             'KSU_SUSFS_HAS_MAGIC_MOUNT=y' \
